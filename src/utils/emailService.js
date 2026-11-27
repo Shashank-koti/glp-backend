@@ -1,7 +1,7 @@
 import nodemailer from 'nodemailer';
 
 // Primary notification email address for all company forms
-export const PRIMARY_NOTIFICATION_EMAIL = process.env.NOTIFICATION_EMAIL || 'info@glppharmastandards.com';
+export const PRIMARY_NOTIFICATION_EMAIL = 'info@glppharmastandards.com';
 
 // Cache transporter instance
 let transporterInstance = null;
@@ -135,6 +135,7 @@ const buildNotificationEmailHtml = ({
   productInterested,
   chemicalName,
   casNo,
+  description,
   quantity,
   items = [],
 }) => {
@@ -194,6 +195,7 @@ const buildNotificationEmailHtml = ({
           ${chemicalName ? `<tr><td style="padding: 4px 0; color: #64748b; font-weight: 600;">Chemical Name:</td><td style="color: #0f172a;">${chemicalName}</td></tr>` : ''}
           ${casNo ? `<tr><td style="padding: 4px 0; color: #64748b; font-weight: 600;">CAS Number:</td><td style="color: #0f172a; font-family: monospace;">${casNo}</td></tr>` : ''}
           ${quantity ? `<tr><td style="padding: 4px 0; color: #64748b; font-weight: 600;">Required Quantity:</td><td style="color: #0f172a; font-weight: 700;">${quantity}</td></tr>` : ''}
+          ${description ? `<tr><td style="padding: 4px 0; color: #64748b; font-weight: 600;">Description:</td><td style="color: #0f172a;">${description}</td></tr>` : ''}
         </table>
       </div>
     `;
@@ -380,7 +382,7 @@ export const sendFormNotificationEmail = async (data = {}) => {
 
   const emailSubject = `[GLP Pharma - ${meta.badge}] ${subjectDetail}`;
 
-  const recipient = process.env.NOTIFICATION_EMAIL || PRIMARY_NOTIFICATION_EMAIL || 'info@glppharmastandards.com';
+  const recipient = PRIMARY_NOTIFICATION_EMAIL;
   const fromAddress = process.env.SMTP_FROM || `"GLP Pharma Standards" <${process.env.SMTP_USER || recipient}>`;
 
   const htmlContent = buildNotificationEmailHtml({

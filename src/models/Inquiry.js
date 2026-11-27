@@ -53,6 +53,10 @@ const inquirySchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    description: {
+      type: String,
+      trim: true,
+    },
     poNumber: {
       type: String,
       trim: true,
