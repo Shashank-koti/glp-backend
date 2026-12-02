@@ -71,29 +71,34 @@ export const submitInquiry = async (req, res, next) => {
       userAgent: req.headers['user-agent'],
     });
 
-    // Asynchronously dispatch email notification to info@glppharmastandards.com
-    sendFormNotificationEmail({
-      sourceForm: determinedSourceForm,
-      inquiryType: finalInquiryType,
-      customerName: finalCustomerName,
-      companyName,
-      email,
-      phone: finalPhone,
-      country,
-      role,
-      poNumber,
-      productInterested: finalProductInterested,
-      chemicalName,
-      casNo,
-      description,
-      quantity,
-      items,
-      message: inquiry.message,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    }).catch((err) => {
+    // Dispatch email notification to info@glppharmastandards.com
+    try {
+      const emailResult = await sendFormNotificationEmail({
+        sourceForm: determinedSourceForm,
+        inquiryType: finalInquiryType,
+        customerName: finalCustomerName,
+        companyName,
+        email,
+        phone: finalPhone,
+        country,
+        role,
+        poNumber,
+        productInterested: finalProductInterested,
+        chemicalName,
+        casNo,
+        description,
+        quantity,
+        items,
+        message: inquiry.message,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      if (!emailResult?.success || emailResult?.simulated) {
+        console.warn('[EMAIL NOTIFICATION WARNING]', emailResult);
+      }
+    } catch (err) {
       console.error('[EMAIL NOTIFICATION ERROR]', err.message);
-    });
+    }
 
     return ResponseFormatter.success(res, inquiry, 'Inquiry submitted successfully', 201);
   } catch (error) {
@@ -137,20 +142,25 @@ export const submitContactMessage = async (req, res, next) => {
     }).catch((err) => console.error('[SYNC INQUIRY ERROR]', err.message));
 
     // Send email notification to info@glppharmastandards.com
-    sendFormNotificationEmail({
-      sourceForm: determinedSourceForm,
-      inquiryType: 'Contact Form',
-      customerName: name,
-      email,
-      phone: phone || '',
-      companyName: companyName || '',
-      subject,
-      message,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    }).catch((err) => {
+    try {
+      const emailResult = await sendFormNotificationEmail({
+        sourceForm: determinedSourceForm,
+        inquiryType: 'Contact Form',
+        customerName: name,
+        email,
+        phone: phone || '',
+        companyName: companyName || '',
+        subject,
+        message,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      if (!emailResult?.success || emailResult?.simulated) {
+        console.warn('[EMAIL NOTIFICATION WARNING]', emailResult);
+      }
+    } catch (err) {
       console.error('[EMAIL NOTIFICATION ERROR]', err.message);
-    });
+    }
 
     return ResponseFormatter.success(res, contactMessage, 'Contact message submitted successfully', 201);
   } catch (error) {

@@ -13,6 +13,7 @@
     "pm2:logs": "pm2 logs glp-backend",
     "seed:admin": "node scripts/adminData.js",
     "seed:client-logos": "node scripts/seedClientLogos.js",
+    "clear:prices": "node scripts/clearImpurityPrices.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],

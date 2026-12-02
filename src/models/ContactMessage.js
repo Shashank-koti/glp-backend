@@ -11,7 +11,7 @@ const contactMessageSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Email is required'],
       match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
         'Please add a valid email',
       ],
     },

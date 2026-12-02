@@ -5,7 +5,7 @@ import { deleteImageFile, deleteDocumentFile } from '../utils/documentService.js
 // Schema for Pricing Tiers
 const pricingTierSchema = new mongoose.Schema({
   size: { type: String, required: true }, // e.g., "100 mg", "1 g", "1 kg"
-  price: { type: Number, required: true },
+  price: { type: Number, default: null },
   description: { type: String }, // e.g., "For initial testing"
   isBestValue: { type: Boolean, default: false },
 });

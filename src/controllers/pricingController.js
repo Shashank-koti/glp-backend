@@ -58,23 +58,28 @@ export const submitPricingRequest = async (req, res, next) => {
     }).catch((err) => console.error('[SYNC INQUIRY ERROR]', err.message));
 
     // Send email notification to info@glppharmastandards.com
-    sendFormNotificationEmail({
-      sourceForm: determinedSourceForm,
-      inquiryType: 'Pricing Request',
-      customerName,
-      email,
-      phone,
-      companyName,
-      country,
-      role,
-      poNumber,
-      items,
-      message,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    }).catch((err) => {
+    try {
+      const emailResult = await sendFormNotificationEmail({
+        sourceForm: determinedSourceForm,
+        inquiryType: 'Pricing Request',
+        customerName,
+        email,
+        phone,
+        companyName,
+        country,
+        role,
+        poNumber,
+        items,
+        message,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      if (!emailResult?.success || emailResult?.simulated) {
+        console.warn('[EMAIL NOTIFICATION WARNING]', emailResult);
+      }
+    } catch (err) {
       console.error('[EMAIL NOTIFICATION ERROR]', err.message);
-    });
+    }
 
     return ResponseFormatter.success(res, pricingReq, 'Pricing request submitted successfully', 201);
   } catch (error) {

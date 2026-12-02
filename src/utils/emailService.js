@@ -37,7 +37,8 @@ const getTransporter = () => {
     return nodemailer.createTransport({
       host: SMTP_HOST,
       port,
-      secure: SMTP_SECURE === 'true' || port === 465,
+      // Port 465 requires implicit TLS (secure: true); ports 587/25 use STARTTLS (secure: false)
+      secure: port === 465 || (SMTP_SECURE === 'true' && port !== 587),
       auth: {
         user: SMTP_USER,
         pass: cleanPass,
@@ -48,7 +49,14 @@ const getTransporter = () => {
     });
   }
 
-  return null;
+  // Fallback for custom-domain Google Workspace / Gmail accounts when SMTP_HOST is left blank
+  return nodemailer.createTransport({
+    service: 'gmail',
+    auth: {
+      user: SMTP_USER,
+      pass: cleanPass,
+    },
+  });
 };
 
 /**
@@ -420,10 +428,10 @@ export const sendFormNotificationEmail = async (data = {}) => {
       });
 
       console.log(`[EMAIL SERVICE] Notification successfully sent to ${recipient} (Message ID: ${info.messageId}) for form: "${sourceForm}"`);
-      return { success: true, messageId: info.messageId, simulated: false };
+      return { success: true, messageId: info.messageId, simulated: false, recipient };
     } catch (sendError) {
       console.error('[EMAIL SERVICE ERROR] Failed to send email via SMTP:', sendError.message);
-      // Fall through to logging so submission is never lost
+      return { success: false, simulated: false, error: sendError.message, recipient };
     }
   }
 
