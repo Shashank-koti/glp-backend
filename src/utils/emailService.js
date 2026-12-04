@@ -1,7 +1,8 @@
 import nodemailer from 'nodemailer';
 
-// Primary notification email address for all company forms
+// Primary notification & sender email addresses for all company forms
 export const PRIMARY_NOTIFICATION_EMAIL = 'info@glppharmastandards.com';
+export const PRIMARY_SENDER_EMAIL = 'inquiry@glppharmastandards.com';
 
 // Cache transporter instance
 let transporterInstance = null;
@@ -391,7 +392,31 @@ export const sendFormNotificationEmail = async (data = {}) => {
   const emailSubject = `[GLP Pharma - ${meta.badge}] ${subjectDetail}`;
 
   const recipient = PRIMARY_NOTIFICATION_EMAIL;
-  const fromAddress = process.env.SMTP_FROM || `"GLP Pharma Standards" <${process.env.SMTP_USER || recipient}>`;
+  const fromAddress = process.env.SMTP_FROM || `"GLP Pharma Standards" <${process.env.SMTP_USER || PRIMARY_SENDER_EMAIL}>`;
+
+  const textContent = [
+    `GLP PHARMA STANDARDS - ${meta.badge}`,
+    `Origin: ${meta.formName}`,
+    '',
+    `Customer Name: ${customerName || 'N/A'}`,
+    `Email Address: ${email || 'N/A'}`,
+    `Phone / Mobile: ${phone || 'Not provided'}`,
+    `Company Name: ${companyName || 'Not provided'}`,
+    `Country / Region: ${country || 'Not provided'}`,
+    role ? `Role: ${role}` : null,
+    poNumber ? `PO / Reference #: ${poNumber}` : null,
+    explicitSubject ? `Subject: ${explicitSubject}` : null,
+    productInterested ? `Product Interested: ${productInterested}` : null,
+    chemicalName ? `Chemical Name: ${chemicalName}` : null,
+    casNo ? `CAS Number: ${casNo}` : null,
+    quantity ? `Required Quantity: ${quantity}` : null,
+    Array.isArray(items) && items.length > 0
+      ? `Items (${items.length}):\n${items.map((it, i) => `  ${i + 1}. ${it.name || it.productName || 'N/A'} (CAS: ${it.cas || it.casNo || 'N/A'}, Qty: ${it.quantity || 1} ${it.unit || ''})`).join('\n')}`
+      : null,
+    '',
+    'Message / Requirement Details:',
+    message || 'No additional message provided.',
+  ].filter((line) => line !== null).join('\n');
 
   const htmlContent = buildNotificationEmailHtml({
     sourceForm,
@@ -424,6 +449,7 @@ export const sendFormNotificationEmail = async (data = {}) => {
         to: recipient,
         replyTo: email || recipient,
         subject: emailSubject,
+        text: textContent,
         html: htmlContent,
       });
 
