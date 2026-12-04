@@ -33,9 +33,15 @@ async function clearImpurityPrices() {
       return;
     }
 
+    const defaultTiers = [
+      { size: '25 mg', price: null, description: '', isBestValue: false },
+      { size: '50 mg', price: null, description: '', isBestValue: false },
+      { size: '100 mg', price: null, description: '', isBestValue: false },
+    ];
+
     const tierUpdateResult = await SubProduct.collection.updateMany(
-      { 'pricingTiers.0': { $exists: true } },
-      { $set: { 'pricingTiers.$[].price': null } }
+      {},
+      { $set: { pricingTiers: defaultTiers } }
     );
 
     const legacyUnsetResult = await SubProduct.collection.updateMany(

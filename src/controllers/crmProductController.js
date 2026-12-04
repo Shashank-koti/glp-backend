@@ -787,7 +787,7 @@ export const crmCreateSubProduct = async (req, res, next) => {
       }
     }
 
-    // 3. Commercial Quantities & Pricing Tiers validation
+    // 3. Commercial Quantities & Pricing Tiers (price is optional)
     let tiers = pricingTiers;
     if (typeof tiers === 'string') {
       try {
@@ -797,28 +797,22 @@ export const crmCreateSubProduct = async (req, res, next) => {
       }
     }
 
-    if (!Array.isArray(tiers) || tiers.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'At least one commercial pricing tier (Unit Size and Price) is required.',
+    const validTiers = (Array.isArray(tiers) ? tiers : [])
+      .filter((t) => t && t.size && String(t.size).trim())
+      .map((t) => {
+        const hasPrice =
+          t.price !== undefined &&
+          t.price !== null &&
+          String(t.price).trim() !== '' &&
+          !isNaN(Number(t.price)) &&
+          Number(t.price) >= 0;
+        return {
+          size: String(t.size).trim(),
+          price: hasPrice ? Number(t.price) : null,
+          description: t.description ? String(t.description).trim() : '',
+          isBestValue: Boolean(t.isBestValue),
+        };
       });
-    }
-
-    const validTiers = tiers
-      .filter((t) => t && t.size && String(t.size).trim() && t.price !== undefined && t.price !== null && !isNaN(Number(t.price)) && Number(t.price) >= 0)
-      .map((t) => ({
-        size: String(t.size).trim(),
-        price: Number(t.price),
-        description: t.description ? String(t.description).trim() : '',
-        isBestValue: Boolean(t.isBestValue),
-      }));
-
-    if (validTiers.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Each commercial pricing tier must have a valid unit size and non-negative price.',
-      });
-    }
 
     let finalSlug = slug?.trim() ? slugGenerator(slug) : slugGenerator(name);
     const existingSlug = await SubProduct.findOne({ slug: finalSlug });
@@ -1025,20 +1019,22 @@ export const crmUpdateSubProduct = async (req, res, next) => {
       }
       if (Array.isArray(updatedTiers)) {
         const validUpdatedTiers = updatedTiers
-          .filter((t) => t && t.size && String(t.size).trim() && t.price !== undefined && t.price !== null && !isNaN(Number(t.price)) && Number(t.price) >= 0)
-          .map((t) => ({
-            size: String(t.size).trim(),
-            price: Number(t.price),
-            description: t.description ? String(t.description).trim() : '',
-            isBestValue: Boolean(t.isBestValue),
-          }));
-
-        if (validUpdatedTiers.length === 0) {
-          return res.status(400).json({
-            success: false,
-            message: 'At least one commercial pricing tier (Unit Size and non-negative Price) is required.',
+          .filter((t) => t && t.size && String(t.size).trim())
+          .map((t) => {
+            const hasPrice =
+              t.price !== undefined &&
+              t.price !== null &&
+              String(t.price).trim() !== '' &&
+              !isNaN(Number(t.price)) &&
+              Number(t.price) >= 0;
+            return {
+              size: String(t.size).trim(),
+              price: hasPrice ? Number(t.price) : null,
+              description: t.description ? String(t.description).trim() : '',
+              isBestValue: Boolean(t.isBestValue),
+            };
           });
-        }
+
         subProduct.pricingTiers = validUpdatedTiers;
       }
     }
