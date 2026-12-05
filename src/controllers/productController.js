@@ -27,8 +27,6 @@ export const getProducts = async (req, res, next) => {
     const searchFields = [
       'name',
       'specifications.casNumber',
-      'specifications.alternateCas',
-      'similarProducts',
       'specifications.catalogueNumber',
       'specifications.synonyms',
       'specifications.iupacName',
@@ -136,57 +134,90 @@ export const getProducts = async (req, res, next) => {
 export const getProductBySlug = async (req, res, next) => {
   try {
     const rawParam = (req.params.slug || '').trim();
-    // Extract base CAS if param contains extra text or salt notation, e.g. "55290-66-9 (HCl salt)" -> "55290-66-9"
-    const casMatch = rawParam.match(/\d{2,7}-\d{2}-\d/);
-    const cleanCas = casMatch ? casMatch[0] : rawParam.split('(')[0].trim();
+    // Ignore salt/formulation suffixes in brackets, e.g. "55290-66-9 (HCl salt)" -> "55290-66-9"
+    const withoutSalt = rawParam.replace(/\s*\([^)]*\)/g, '').trim();
+    const casMatch = withoutSalt.match(/\d{2,7}-\d{2}-\d/) || rawParam.match(/\d{2,7}-\d{2}-\d/);
+    const cleanCas = casMatch ? casMatch[0] : withoutSalt;
+    const candidateSlug = withoutSalt ? slugGenerator(withoutSalt) : '';
 
     const escapeRegex = (str) => str.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
     const escapedRaw = escapeRegex(rawParam);
+    const escapedWithoutSalt = escapeRegex(withoutSalt);
     const escapedClean = escapeRegex(cleanCas);
 
-    const orConditions = [
+    // 1. Prioritize primary identifiers (ObjectId, slug, catalogueNumber, primary casNumber, name)
+    // so an Alternate CAS entry on another product never hijacks a product's primary CAS/name redirect.
+    const primaryConditions = [
       ...(mongoose.isValidObjectId(rawParam) ? [{ _id: rawParam }] : []),
       { slug: rawParam },
-      { slug: cleanCas },
+      ...(cleanCas && cleanCas !== rawParam ? [{ slug: cleanCas }] : []),
+      ...(candidateSlug ? [{ slug: candidateSlug }] : []),
+      { 'specifications.catalogueNumber': rawParam },
+      ...(withoutSalt ? [{ 'specifications.catalogueNumber': { $regex: `^${escapedWithoutSalt}$`, $options: 'i' } }] : []),
       { 'specifications.casNumber': rawParam },
-      { 'specifications.casNumber': cleanCas },
-      { 'specifications.alternateCas': rawParam },
-      { 'specifications.alternateCas': cleanCas },
-      { similarProducts: rawParam },
-      { similarProducts: cleanCas },
+      ...(cleanCas && cleanCas !== rawParam ? [{ 'specifications.casNumber': cleanCas }] : []),
+      ...(escapedWithoutSalt ? [{ name: { $regex: `^${escapedWithoutSalt}(\\s*\\(.*\\))?$`, $options: 'i' } }] : []),
     ];
 
     if (escapedClean) {
-      orConditions.push(
+      primaryConditions.push(
         { 'specifications.casNumber': { $regex: `^${escapedClean}(\\s*\\(.*\\)|;.*)?$`, $options: 'i' } },
-        { 'specifications.casNumber': { $regex: `(^|[;,\\s])${escapedClean}($|[;,\\s\\(])`, $options: 'i' } },
-        { 'specifications.alternateCas': { $regex: `^${escapedClean}(\\s*\\(.*\\)|;.*)?$`, $options: 'i' } },
-        { 'specifications.alternateCas': { $regex: `(^|[;,\\s])${escapedClean}($|[;,\\s\\(])`, $options: 'i' } },
-        { similarProducts: { $regex: `^${escapedClean}(\\s*\\(.*\\)|;.*)?$`, $options: 'i' } },
-        { similarProducts: { $regex: `(^|[;,\\s])${escapedClean}($|[;,\\s\\(])`, $options: 'i' } }
+        { 'specifications.casNumber': { $regex: `(^|[;,\\s])${escapedClean}($|[;,\\s\\(])`, $options: 'i' } }
       );
     }
 
     if (escapedRaw && escapedRaw !== escapedClean) {
-      orConditions.push(
-        { 'specifications.casNumber': { $regex: `^${escapedRaw}$`, $options: 'i' } },
-        { 'specifications.alternateCas': { $regex: `^${escapedRaw}$`, $options: 'i' } },
-        { similarProducts: { $regex: `^${escapedRaw}$`, $options: 'i' } }
+      primaryConditions.push(
+        { 'specifications.casNumber': { $regex: `^${escapedRaw}$`, $options: 'i' } }
       );
     }
 
-    const subProduct = await SubProduct.findOne({
-      $or: orConditions,
-      isActive: true
-    })
-      .populate('category', 'categoryName slug categoryId')
-      .populate({
+    const populateConfig = [
+      { path: 'category', select: 'categoryName slug categoryId' },
+      {
         path: 'mainProduct',
         populate: {
           path: 'category',
           select: 'categoryName slug categoryId'
         }
-      });
+      }
+    ];
+
+    let subProduct = await SubProduct.findOne({
+      $or: primaryConditions,
+      isActive: true
+    }).populate(populateConfig);
+
+    // 2. Fallback to alternateCas / similarProducts only if no primary match exists
+    if (!subProduct) {
+      const fallbackConditions = [
+        { 'specifications.alternateCas': rawParam },
+        ...(cleanCas ? [{ 'specifications.alternateCas': cleanCas }] : []),
+        { similarProducts: rawParam },
+        ...(cleanCas ? [{ similarProducts: cleanCas }] : []),
+      ];
+
+      if (escapedClean) {
+        fallbackConditions.push(
+          { 'specifications.alternateCas': { $regex: `^${escapedClean}(\\s*\\(.*\\)|;.*)?$`, $options: 'i' } },
+          { 'specifications.alternateCas': { $regex: `(^|[;,\\s])${escapedClean}($|[;,\\s\\(])`, $options: 'i' } },
+          { similarProducts: { $regex: `^${escapedClean}(\\s*\\(.*\\)|;.*)?$`, $options: 'i' } },
+          { similarProducts: { $regex: `(^|[;,\\s])${escapedClean}($|[;,\\s\\(])`, $options: 'i' } }
+        );
+      }
+
+      if (escapedRaw && escapedRaw !== escapedClean) {
+        fallbackConditions.push(
+          { 'specifications.alternateCas': { $regex: `^${escapedRaw}$`, $options: 'i' } },
+          { similarProducts: { $regex: `^${escapedRaw}$`, $options: 'i' } }
+        );
+      }
+
+      subProduct = await SubProduct.findOne({
+        $or: fallbackConditions,
+        isActive: true
+      }).populate(populateConfig);
+    }
 
     if (!subProduct) {
       return res.status(404).json({ success: false, message: 'Product not found' });
