@@ -188,6 +188,27 @@ export const getProductBySlug = async (req, res, next) => {
       isActive: true
     }).populate(populateConfig);
 
+    // 1.5. Legacy URL fallback (e.g. "24-Lamotrigine-Intermediate-2790" -> "24-lamotrigine-intermediate")
+    if (!subProduct && withoutSalt) {
+      const legacyWithoutId = withoutSalt.replace(/-\d+$/, '').trim();
+      const legacyBaseSlug = legacyWithoutId ? slugGenerator(legacyWithoutId) : '';
+      const legacyCompactSlug = legacyBaseSlug.replace(/(\d)-(\d)/g, '$1$2');
+      const legacyCandidates = [...new Set([candidateSlug, legacyBaseSlug, legacyCompactSlug].filter(Boolean))];
+
+      if (legacyCandidates.length > 0) {
+        const legacyConditions = legacyCandidates.map((s) => ({ slug: s }));
+        if (legacyBaseSlug) {
+          legacyConditions.push({
+            slug: { $regex: `^${escapeRegex(legacyBaseSlug)}(?:-\\d+)?$`, $options: 'i' }
+          });
+        }
+        subProduct = await SubProduct.findOne({
+          $or: legacyConditions,
+          isActive: true
+        }).populate(populateConfig);
+      }
+    }
+
     // 2. Fallback to alternateCas / similarProducts only if no primary match exists
     if (!subProduct) {
       const fallbackConditions = [
@@ -563,14 +584,14 @@ export const getProductSubProducts = async (req, res, next) => {
           page: parseInt(req.query.page) || 1,
           mainProduct: mainProduct
             ? {
-                heading: mainProduct.heading,
-                slug: mainProduct.p_link,
-                category: mainProduct.category,
-              }
+              heading: mainProduct.heading,
+              slug: mainProduct.p_link,
+              category: mainProduct.category,
+            }
             : {
-                heading: categoryDoc.categoryName,
-                slug: categoryDoc.slug,
-              },
+              heading: categoryDoc.categoryName,
+              slug: categoryDoc.slug,
+            },
           category: {
             _id: categoryDoc._id,
             categoryName: categoryDoc.categoryName,
