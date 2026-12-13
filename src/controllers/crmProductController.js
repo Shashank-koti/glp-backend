@@ -235,6 +235,16 @@ export const crmGetMainProducts = async (req, res, next) => {
 
     const queryForFeatures = { ...req.query };
     delete queryForFeatures.category;
+    const letterParam = String(queryForFeatures.letter || '').trim();
+    delete queryForFeatures.letter;
+    if (letterParam && letterParam.toLowerCase() !== 'all') {
+      if (letterParam === '#') {
+        baseFilter.heading = { $regex: '^[^a-zA-Z]' };
+      } else if (/^[a-zA-Z]$/.test(letterParam)) {
+        const safeLetter = letterParam.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        baseFilter.heading = { $regex: `^${safeLetter}`, $options: 'i' };
+      }
+    }
     if (!queryForFeatures.sort) queryForFeatures.sort = 'createdAt';
 
     const features = new ApiFeatures(
