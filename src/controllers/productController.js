@@ -19,6 +19,34 @@ import cloudinary from '../config/cloudinary.js';
 import slugGenerator from '../utils/slugGenerator.js';
 import { resolveCategoryDoc } from './crmProductController.js';
 
+const formatSubProductListItem = (sp, req) => {
+  const formatted = sp.toObject();
+  const cat = sp.category || sp.mainProduct?.category;
+  if (cat) {
+    formatted.category = {
+      _id: cat._id,
+      categoryName: cat.categoryName,
+      slug: cat.slug,
+      categoryId: cat.categoryId || cat._id?.toString(),
+    };
+  }
+  const hostBase = `${req.protocol}://${req.get('host')}`;
+  const toFull = (url) => (url && url.startsWith('/') && hostBase ? `${hostBase}${url}` : url);
+
+  formatted.documents = sp.documents || { msds: null, draftCoa: null, coa: null };
+  formatted.documentSummary = formatDocumentsForResponse(sp.documents, sp.slug || sp.p_link, req);
+  formatted.hasMsds = Boolean(sp.documents?.msds?.url);
+  formatted.hasDraftCoa = Boolean(sp.documents?.draftCoa?.url);
+  formatted.hasCoa = Boolean(sp.documents?.coa?.url);
+  formatted.msdsUrl = toFull(sp.documents?.msds?.url) || null;
+  formatted.draftCoaUrl = toFull(sp.documents?.draftCoa?.url) || null;
+  formatted.coaUrl = toFull(sp.documents?.coa?.url) || null;
+  formatted.msdsPath = sp.documents?.msds?.url || null;
+  formatted.draftCoaPath = sp.documents?.draftCoa?.url || null;
+  formatted.coaPath = sp.documents?.coa?.url || null;
+  return formatted;
+};
+
 // @desc    Get all products (with advanced search & filter)
 // @route   GET /api/products
 // @access  Public
@@ -33,16 +61,13 @@ export const getProducts = async (req, res, next) => {
       'specifications.molecularFormula',
     ];
 
-    // Add default active filter
-    if (!req.query.isActive) {
-      req.query.isActive = 'true';
-    }
+    delete req.query.isActive;
 
     if (!req.query.limit) {
       req.query.limit = '1000';
     }
 
-    let baseFilter = {};
+    let baseFilter = { isActive: true };
     if (req.query.category) {
       const resolvedCat = await resolveCategoryDoc(req.query.category);
       if (resolvedCat) {
@@ -50,6 +75,7 @@ export const getProducts = async (req, res, next) => {
           $or: [{ category: resolvedCat._id }, { category_id: resolvedCat.categoryId }],
         });
         baseFilter = {
+          isActive: true,
           $or: [
             { category: resolvedCat._id },
             { category_id: resolvedCat.categoryId },
@@ -90,33 +116,7 @@ export const getProducts = async (req, res, next) => {
     const total = await countFeatures.query.countDocuments();
 
     // Map categories and documents to subproducts for frontend backward compatibility
-    const formattedProducts = subProducts.map(sp => {
-      const formatted = sp.toObject();
-      const cat = sp.category || sp.mainProduct?.category;
-      if (cat) {
-        formatted.category = {
-          _id: cat._id,
-          categoryName: cat.categoryName,
-          slug: cat.slug,
-          categoryId: cat.categoryId || cat._id?.toString()
-        };
-      }
-      const hostBase = `${req.protocol}://${req.get('host')}`;
-      const toFull = (url) => (url && url.startsWith('/') && hostBase ? `${hostBase}${url}` : url);
-
-      formatted.documents = sp.documents || { msds: null, draftCoa: null, coa: null };
-      formatted.documentSummary = formatDocumentsForResponse(sp.documents, sp.slug || sp.p_link, req);
-      formatted.hasMsds = Boolean(sp.documents?.msds?.url);
-      formatted.hasDraftCoa = Boolean(sp.documents?.draftCoa?.url);
-      formatted.hasCoa = Boolean(sp.documents?.coa?.url);
-      formatted.msdsUrl = toFull(sp.documents?.msds?.url) || null;
-      formatted.draftCoaUrl = toFull(sp.documents?.draftCoa?.url) || null;
-      formatted.coaUrl = toFull(sp.documents?.coa?.url) || null;
-      formatted.msdsPath = sp.documents?.msds?.url || null;
-      formatted.draftCoaPath = sp.documents?.draftCoa?.url || null;
-      formatted.coaPath = sp.documents?.coa?.url || null;
-      return formatted;
-    });
+    const formattedProducts = subProducts.map(sp => formatSubProductListItem(sp, req));
 
     return ResponseFormatter.successWithPagination(res, formattedProducts, {
       total,
@@ -312,18 +312,40 @@ export const getFeaturedProducts = async (req, res, next) => {
   }
 };
 
-// @desc    Get latest products
+// @desc    Get latest / newly synthesized subproducts (curated via CRM with fallback)
 // @route   GET /api/products/special/latest
 // @access  Public
 export const getLatestProducts = async (req, res, next) => {
   try {
-    const limit = parseInt(req.query.limit) || 8;
-    const products = await Product.find({ isActive: true })
-      .populate('category', 'categoryName slug')
-      .limit(limit)
-      .sort('-createdAt');
+    const limit = parseInt(req.query.limit, 10) || 20;
+    const populateOpts = [
+      { path: 'category', select: 'categoryName slug categoryId' },
+      {
+        path: 'mainProduct',
+        select: 'heading p_link category category_id',
+        populate: {
+          path: 'category',
+          select: 'categoryName slug categoryId',
+        },
+      },
+    ];
 
-    return ResponseFormatter.success(res, products, 'Latest products fetched successfully');
+    let subProducts = await SubProduct.find({ isNewlySynthesized: true, isActive: true })
+      .populate(populateOpts)
+      .sort('-updatedAt')
+      .limit(limit);
+
+    // Fallback to popular subproducts only when none have been curated yet in CRM
+    if (subProducts.length === 0) {
+      const fallbackLimit = Math.min(limit, 8);
+      subProducts = await SubProduct.find({ isActive: true })
+        .populate(populateOpts)
+        .sort('-viewsCount')
+        .limit(fallbackLimit);
+    }
+
+    const formattedProducts = subProducts.map(sp => formatSubProductListItem(sp, req));
+    return ResponseFormatter.success(res, formattedProducts, 'Latest products fetched successfully');
   } catch (error) {
     next(error);
   }
@@ -760,6 +782,7 @@ export const downloadProductDocument = async (req, res, next) => {
     // Look up SubProduct (by slug, CAS number, catalogue number, p_link, or ObjectId)
     const product = await SubProduct.findOne({
       $or: buildProductLookupConditions(slug),
+      isActive: true,
     });
 
     if (!product) {
@@ -891,6 +914,7 @@ export const getProductDocuments = async (req, res, next) => {
     // Only subproducts contain documents
     const product = await SubProduct.findOne({
       $or: buildProductLookupConditions(slug),
+      isActive: true,
     });
 
     if (!product) {
@@ -938,6 +962,7 @@ export const getProductDocumentByType = async (req, res, next) => {
     // Only subproducts contain documents
     const product = await SubProduct.findOne({
       $or: buildProductLookupConditions(slug),
+      isActive: true,
     });
 
     if (!product) {

@@ -61,7 +61,7 @@ const subProductSchema = new mongoose.Schema(
     description: { type: String },
     
     // 2. Reference to Main Product & Category Classification
-    mainProduct: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: [true, 'Main product is required'] },
+    mainProduct: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
     category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', index: true },
     category_id: { type: String, index: true },
     productType: { type: String, trim: true },
@@ -81,6 +81,7 @@ const subProductSchema = new mongoose.Schema(
     // 6. Status & Metrics
     availability: { type: String, trim: true, default: 'In Stock' },
     isFeatured: { type: Boolean, default: false },
+    isNewlySynthesized: { type: Boolean, default: false, index: true },
     isActive: { type: Boolean, default: true },
     viewsCount: { type: Number, default: 0 },
 

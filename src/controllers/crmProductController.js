@@ -552,19 +552,24 @@ export const crmGetProducts = async (req, res, next) => {
           $or: [
             { category: resolvedCategory._id },
             { category_id: resolvedCategory.categoryId },
-            {
-              $and: [
-                { category: { $in: [null, undefined] } },
-                { mainProduct: { $in: parentApisInCat } },
-              ],
-            },
+            { mainProduct: { $in: parentApisInCat } },
           ],
         };
+      } else {
+        baseFilter = { _id: null };
       }
     }
 
     const queryForFeatures = { ...req.query };
     delete queryForFeatures.category;
+    if (queryForFeatures.isNewlySynthesized !== undefined) {
+      if (queryForFeatures.isNewlySynthesized === 'true' || queryForFeatures.isNewlySynthesized === true) {
+        baseFilter.isNewlySynthesized = true;
+      } else if (queryForFeatures.isNewlySynthesized === 'false' || queryForFeatures.isNewlySynthesized === false) {
+        baseFilter.isNewlySynthesized = { $ne: true };
+      }
+      delete queryForFeatures.isNewlySynthesized;
+    }
 
     const features = new ApiFeatures(
       SubProduct.find(baseFilter)
@@ -717,6 +722,7 @@ export const crmCreateSubProduct = async (req, res, next) => {
       similarProducts,
       availability,
       isFeatured,
+      isNewlySynthesized,
       isActive,
     } = req.body;
 
@@ -725,17 +731,15 @@ export const crmCreateSubProduct = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'Impurity standard name is required.' });
     }
 
-    if (!mainProduct) {
-      return res.status(400).json({ success: false, message: 'Main product (Parent API) is required.' });
-    }
-
-    if (!mongoose.isValidObjectId(mainProduct)) {
-      return res.status(400).json({ success: false, message: 'Invalid main product ID.' });
-    }
-
-    const mainProductDoc = await Product.findById(mainProduct);
-    if (!mainProductDoc) {
-      return res.status(400).json({ success: false, message: 'Specified main product does not exist.' });
+    let mainProductDoc = null;
+    if (mainProduct) {
+      if (!mongoose.isValidObjectId(mainProduct)) {
+        return res.status(400).json({ success: false, message: 'Invalid main product ID.' });
+      }
+      mainProductDoc = await Product.findById(mainProduct);
+      if (!mainProductDoc) {
+        return res.status(400).json({ success: false, message: 'Specified main product does not exist.' });
+      }
     }
 
     // Resolve impurity-specific category (fallback to parent API category if not provided)
@@ -743,8 +747,12 @@ export const crmCreateSubProduct = async (req, res, next) => {
     if (category) {
       subCategoryDoc = await resolveCategoryDoc(category);
     }
-    if (!subCategoryDoc && (mainProductDoc.category || mainProductDoc.category_id)) {
+    if (!subCategoryDoc && mainProductDoc && (mainProductDoc.category || mainProductDoc.category_id)) {
       subCategoryDoc = await resolveCategoryDoc(mainProductDoc.category || mainProductDoc.category_id);
+    }
+
+    if (!mainProductDoc && !subCategoryDoc) {
+      return res.status(400).json({ success: false, message: 'Main product (Parent API) or Category destination is required.' });
     }
 
     if (!subCategoryDoc) {
@@ -845,7 +853,7 @@ export const crmCreateSubProduct = async (req, res, next) => {
       image: finalImageUrl,
       imagePublicId: finalImagePublicId,
       description,
-      mainProduct: mainProductDoc._id,
+      mainProduct: mainProductDoc ? mainProductDoc._id : null,
       category: subCategoryDoc ? subCategoryDoc._id : undefined,
       category_id: subCategoryDoc ? subCategoryDoc.categoryId : undefined,
       productType,
@@ -854,7 +862,8 @@ export const crmCreateSubProduct = async (req, res, next) => {
       similarProducts: similarProducts || [],
       availability: availability || 'In Stock',
       isFeatured: isFeatured !== undefined ? isFeatured : false,
-      isActive: isActive !== undefined ? isActive : true,
+      isNewlySynthesized: isNewlySynthesized === true || isNewlySynthesized === 'true',
+      isActive: isActive === undefined ? true : (isActive === true || isActive === 'true'),
       documents: initialDocuments,
     });
 
@@ -1046,7 +1055,12 @@ export const crmUpdateSubProduct = async (req, res, next) => {
       subProduct.availability = req.body.availability.trim();
     }
     if (req.body.isFeatured !== undefined) subProduct.isFeatured = req.body.isFeatured;
-    if (req.body.isActive !== undefined) subProduct.isActive = req.body.isActive;
+    if (req.body.isNewlySynthesized !== undefined) {
+      subProduct.isNewlySynthesized = req.body.isNewlySynthesized === true || req.body.isNewlySynthesized === 'true';
+    }
+    if (req.body.isActive !== undefined) {
+      subProduct.isActive = req.body.isActive === true || req.body.isActive === 'true';
+    }
 
     // Handle documents update if provided
     if (

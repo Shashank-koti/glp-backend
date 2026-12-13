@@ -59,6 +59,44 @@ const handleMulterError = (err, res) => {
   }
 };
 
+// Document upload limit (< 1 MB); images retain 25 MB ceiling
+const MAX_DOCUMENT_BYTES = 1 * 1024 * 1024;
+
+const isDocumentUploadFile = (file) =>
+  Boolean(
+    file &&
+      (['msds', 'draftCoa', 'coa', 'document'].includes(file.fieldname) ||
+        file.mimetype === 'application/pdf' ||
+        file.mimetype === 'application/msword' ||
+        file.mimetype === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        /\.(pdf|docx?)$/i.test(file.originalname || ''))
+  );
+
+const validateDocumentSizes = (filesOrFile, res) => {
+  const list = [];
+  if (!filesOrFile) return true;
+  if (Array.isArray(filesOrFile)) {
+    list.push(...filesOrFile);
+  } else if (filesOrFile.buffer || filesOrFile.size !== undefined) {
+    list.push(filesOrFile);
+  } else {
+    Object.values(filesOrFile).forEach((arr) => {
+      if (Array.isArray(arr)) list.push(...arr);
+    });
+  }
+
+  for (const file of list) {
+    if (isDocumentUploadFile(file) && file.size >= MAX_DOCUMENT_BYTES) {
+      res.status(400).json({
+        success: false,
+        message: 'Document file size must be less than 1 MB.',
+      });
+      return false;
+    }
+  }
+  return true;
+};
+
 /**
  * Single file upload middleware with error handling wrapper
  */
@@ -68,6 +106,7 @@ export const uploadSingleDocument = (fieldName = 'file') => {
   return (req, res, next) => {
     upload(req, res, (err) => {
       if (err) return handleMulterError(err, res);
+      if (!validateDocumentSizes(req.file, res)) return;
       next();
     });
   };
@@ -91,6 +130,7 @@ export const uploadSingleAny = (fieldNames = ['file', 'image', 'document', 'msds
           }
         }
       }
+      if (!validateDocumentSizes(req.files || req.file, res)) return;
       next();
     });
   };
@@ -116,6 +156,7 @@ export const uploadProductDocuments = (req, res, next) => {
 
   upload(req, res, (err) => {
     if (err) return handleMulterError(err, res);
+    if (!validateDocumentSizes(req.files, res)) return;
     next();
   });
 };
