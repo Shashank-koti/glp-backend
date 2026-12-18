@@ -148,6 +148,8 @@ export const resolveDocumentsPayload = async (existingDocs = {}, req, productIde
   return result;
 };
 
+const escapeRegex = (str = '') => String(str).replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+
 // ============================================================================
 // HELPER: Resolve Category from identifier (slug, categoryId, ObjectId, name)
 // ============================================================================
@@ -165,7 +167,6 @@ export const resolveCategoryDoc = async (categoryIdentifier) => {
   const slugified = slugGenerator(cleanStr);
   const nameSpaced = cleanStr.replace(/[-_]+/g, ' ');
 
-  const escapeRegex = (str) => str.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
   const safeClean = escapeRegex(cleanStr);
   const safeSlugified = escapeRegex(slugified);
   const safeNameSpaced = escapeRegex(nameSpaced);
